@@ -24,17 +24,22 @@ button:hover{filter:brightness(1.1)}
 #qr svg{display:block;width:300px;max-width:100%;height:auto}#txt{text-align:left;font-size:.85rem}
 footer{text-align:center;color:var(--mut);font-size:.8rem;padding:8px}
 @media print{body{background:#fff;color:#000}body>*:not(#comp){display:none}#comp{border:0;box-shadow:none}#bp{display:none}}
+summary{cursor:pointer;color:var(--mut);margin-top:12px}
 </style>
 
-<header><h1>🛡️ Verificar firma</h1><p>Comprueba la firma y el documento. Nada se envía a ningún sitio. Es una firma propia, no un certificado oficial.</p></header>
+<header><h1>🛡️ Verificar firma</h1><p>Escanee el QR para ver la firma. Nada se envía a ningún sitio. Es una firma propia, no un certificado oficial.</p></header>
 
-<section><h2>Datos de la firma</h2>
-<div class="m" id="m3"></div>
-<label>Código de acceso (solo si te lo pide)<input id="cod" autocomplete="off" spellcheck="false"></label>
-<label>Documento recibido (para comprobar que no cambió)<input id="vd" type="file"></label>
-<label>Archivo .firma.json (no hace falta si llegó por el QR)<input id="vf" type="file" accept=".json"></label>
-<label>Huella del firmante, obtenida directamente de él<input id="vh"></label>
-<button id="bv">Verificar</button></section>
+<section>
+<div class="m" id="m3">Escanee el QR con la cámara del teléfono.</div>
+<div id="pedir" hidden><label>Código de acceso<input id="cod" autocomplete="off" spellcheck="false"></label></div>
+<button id="bv" hidden>Ver firma</button>
+<div id="hu"><label>Huella del firmante<input id="vh"></label><button id="bm">Comprobar</button></div></section>
+<script>
+// colorea cada resultado según su símbolo
+for(const m of document.querySelectorAll('.m[id^=m]'))new MutationObserver(()=>{const t=m.textContent;
+ m.classList.toggle('bad',t.startsWith('❌'));m.classList.toggle('warn',t.includes('⚠️'));
+ m.classList.toggle('ok',t.startsWith('✅')&&!t.includes('⚠️'))}).observe(m,{childList:true});
+</script>
 <script>
 // PON AQUÍ TU HUELLA antes de publicar esta página:
 const MI_HUELLA='';
@@ -52,31 +57,30 @@ function on(btn,out,fn){$(btn).onclick=async()=>{$(out).textContent='Procesando�
 
 on('bv','m3',async()=>{
  let f;
- if($('vf').files[0])f=JSON.parse(await file('vf').text());
- else{const h=location.hash.slice(1);if(!h)throw Error('Escanea el QR o elige el archivo .firma.json.');
+ {const h=location.hash.slice(1);if(!h)throw Error('Escanea el QR del comprobante.');
   const cif=h.startsWith('c.');
   let bytes=unb((cif?h.slice(2):h).replace(/-/g,'+').replace(/_/g,'/'));
   if(cif){const cod=$('cod').value.replace(/[\s-]/g,'').toUpperCase();
    if(!cod)return '⚠️ Datos protegidos. Escribe el código de acceso y pulsa Verificar.';
    try{bytes=await S.decrypt({name:'AES-GCM',iv:bytes.slice(16,28)},await aes(cod,bytes.slice(0,16),'decrypt'),bytes.slice(28))}
    catch(e){throw Error('Código incorrecto o QR dañado.')}}
-  f=JSON.parse(new TextDecoder().decode(bytes))}
+  bytes=new Uint8Array(bytes);
+  if(bytes[0]===4){const p=await S.importKey('raw',bytes.slice(0,65),EC,true,['verify']);
+   f={pub:b64(await S.exportKey('spki',p)),firma:b64(bytes.slice(65,129)),datos:new TextDecoder().decode(bytes.slice(129))}}
+  else f=JSON.parse(new TextDecoder().decode(bytes))}
  const key=await S.importKey('spki',unb(f.pub),EC,false,['verify']);
  if(!await S.verify(SIG,key,unb(f.firma),enc.encode(f.datos)))throw Error('NO VÁLIDA: los datos de la firma fueron alterados.');
  const o=JSON.parse(f.datos),h=await huella(f.pub),n=s=>s.replace(/\s/g,'').toUpperCase(),esp=n(MI_HUELLA||$('vh').value);
  if(esp&&esp!==n(h))throw Error('OTRA CLAVE: esta firma NO es de la huella esperada.');
- let doc='⚠️ Un QR se puede copiar a otro papel. Elige el archivo abajo y pulsa Verificar; si solo tienes papel, compara TODOS los datos.';
- if($('vd').files[0]){if(await sha(await file('vd').arrayBuffer())!==o.sha256)throw Error('NO COINCIDE: este no es el documento firmado, o fue modificado.');doc='✅ El documento coincide.'}
- return (esp?'✅ Firma de la clave esperada.':'⚠️ Falta comprobar quién firmó: escribe la huella que te dio el firmante.')+'\n'+doc+
-  `\n\nFirmante: ${o.firmante}\nFecha declarada: ${o.fecha}\nTrámite: ${o.tramite}\nCondiciones: ${o.condiciones}${(o.extra||[]).map(x=>'\n'+x.join(': ')).join('')}\nArchivo: ${o.archivo}\nHuella: ${h}`;
+ const datos=`\n\nFirmante: ${o.firmante}\nFecha: ${new Date(o.fecha).toLocaleString('es')}\nTrámite: ${o.tramite}${o.condiciones?'\nCondiciones: '+o.condiciones:''}${(o.extra||[]).map(x=>'\n'+x.join(': ')).join('')}`;
+ if(!esp){return '⚠️ SIN CONFIRMAR QUIÉN FIRMÓ: esta página no tiene la huella del firmante.'+datos+'\nHuella: '+h}
+ return '✅ FIRMA VERIFICADA'+datos+'\n\nCompare estos datos con el documento que tiene delante.';
 });
-if(location.hash)$('bv').click();
-onhashchange=()=>$('bv').click();
+$('bm').onclick=$('bv').onclick;
+$('hu').hidden=!!MI_HUELLA;
+function abrir(){const cif=location.hash.startsWith('#c.');$('pedir').hidden=$('bv').hidden=!cif;$('cod').value='';
+ if(location.hash)$('bv').click();}
+onhashchange=abrir;abrir();
 </script>
-<script>
-// colorea cada resultado según su símbolo
-for(const m of document.querySelectorAll('.m[id^=m]'))new MutationObserver(()=>{const t=m.textContent;
- m.classList.toggle('bad',t.startsWith('❌'));m.classList.toggle('warn',t.includes('⚠️'));
- m.classList.toggle('ok',t.startsWith('✅')&&!t.includes('⚠️'))}).observe(m,{childList:true});
-</script>
+
 </html>
