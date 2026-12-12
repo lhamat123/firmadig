@@ -50,7 +50,7 @@ async function ver(){
   if(!await S.verify({name:'ECDSA',hash:'SHA-256'},key,firma,datos))throw 0;
   let o=JSON.parse(new TextDecoder().decode(datos));
   if(nuevo){const [fecha,tipo,doc,prop,nit,dir,det]=o;
-   return mostrar('ok','✅ FIRMA VERIFICADA\n\n'+[['Firmante',new TextDecoder().decode(unb(MI_NOMBRE))],['Fecha',fecha.split('-').reverse().join('/')],['Documento legal',doc],['Propietario',prop],['NIT',nit],['Dirección',dir],['Tipo de trámite',tipo],['Detalles',det]].filter(x=>x[1]).map(x=>x.join(': ')).join('\n'))}
+   return mostrar('ok','✅ FIRMA VERIFICADA\n\n'+[['Firmante',new TextDecoder().decode(unb(MI_NOMBRE))],['Fecha',fecha&&fecha.slice(0,2)+'/'+fecha.slice(2,4)+'/'+fecha.slice(4,6)],['Documento legal',(doc||'').slice(0,30)],['Propietario',(prop||'').slice(0,30)],['Dirección',(dir||'').slice(0,40)],['Tipo de trámite',(tipo||'').slice(0,20)],['Detalles',det]].filter(x=>x[1]).map(x=>x.join(': ')).join('\n'))}
   if(corto){const [id,min,tramite,condiciones,v,des,ref,...vars]=o;
    o={id,firmante:new TextDecoder().decode(unb(MI_NOMBRE)),fecha:min*60000,tramite,condiciones,vence:v&&v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6),extra:[['Descripción',des],['Referencia',ref],...vars]}}
   const t=[['Firmante',o.firmante],['Fecha',new Date(o.fecha).toLocaleString('es',{dateStyle:'short',timeStyle:'short'})],['Trámite',o.tramite],['Condiciones',o.condiciones],['Válido hasta',o.vence&&o.vence.split('-').reverse().join('/')],['N.º de firma',o.id],...(o.extra||[])]
