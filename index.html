@@ -1,0 +1,82 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Verificar firma</title>
+<style>
+:root{--bg:#eef2f8;--card:#fff;--ink:#142033;--mut:#5b6b84;--line:#d5ddea;--ac:#1d4ed8;--ac2:#0f2f7a}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1321;--card:#161f33;--ink:#e8eefc;--mut:#9fb0cd;--line:#2b3854;--ac:#3b6ff0;--ac2:#14276b}}
+*{box-sizing:border-box}
+body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:0 auto;padding:16px;background:var(--bg);color:var(--ink)}
+header{background:linear-gradient(135deg,var(--ac2),var(--ac));color:#fff;border-radius:18px;padding:22px 20px}
+header h1{margin:0 0 4px;font-size:1.6rem}header p{margin:0;opacity:.9;font-size:.93rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin:16px 0;box-shadow:0 4px 16px #0b1b3d12}
+h2{margin:0 0 14px;font-size:1.15rem}
+.n{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--ac);color:#fff;font-size:.95rem;margin-right:8px}
+label{display:block;font-weight:600;font-size:.9rem;color:var(--mut)}
+input,textarea{display:block;width:100%;font:inherit;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:10px;padding:11px;margin:5px 0 14px}
+input:focus,textarea:focus,button:focus-visible{outline:3px solid #6d95ff;outline-offset:1px}
+input[type=file]{border-style:dashed;cursor:pointer}
+input::file-selector-button{font:inherit;border:0;border-radius:7px;padding:6px 12px;margin-right:10px;background:var(--line);color:var(--ink)}
+button{width:100%;font:inherit;font-weight:700;background:var(--ac);color:#fff;border:0;border-radius:10px;padding:13px;cursor:pointer}
+button:hover{filter:brightness(1.1)}
+.m{white-space:pre-wrap;overflow-wrap:anywhere}
+.m:not(:empty){margin:12px 0;padding:13px;border-radius:10px;border-left:5px solid var(--line);background:var(--bg)}
+.m.ok{border-color:#16a34a;background:#16a34a22}.m.warn{border-color:#d99a06;background:#eab30822}.m.bad{border-color:#dc2626;background:#dc262622}
+#comp{display:none;text-align:center}#qr{background:#fff;border-radius:12px;display:inline-block;max-width:100%}
+#qr svg{display:block;width:300px;max-width:100%;height:auto}#txt{text-align:left;font-size:.85rem}
+footer{text-align:center;color:var(--mut);font-size:.8rem;padding:8px}
+@media print{body{background:#fff;color:#000}body>*:not(#comp){display:none}#comp{border:0;box-shadow:none}#bp{display:none}}
+</style>
+
+<header><h1>🛡️ Verificar firma</h1><p>Comprueba la firma y el documento. Nada se envía a ningún sitio. Es una firma propia, no un certificado oficial.</p></header>
+
+<section><h2>Datos de la firma</h2>
+<div class="m" id="m3"></div>
+<label>Código de acceso (solo si te lo pide)<input id="cod" autocomplete="off" spellcheck="false"></label>
+<label>Documento recibido (para comprobar que no cambió)<input id="vd" type="file"></label>
+<label>Archivo .firma.json (no hace falta si llegó por el QR)<input id="vf" type="file" accept=".json"></label>
+<label>Huella del firmante, obtenida directamente de él<input id="vh"></label>
+<button id="bv">Verificar</button></section>
+<script>
+// PON AQUÍ TU HUELLA antes de publicar esta página:
+const MI_HUELLA='';
+const $=i=>document.getElementById(i), enc=new TextEncoder(), S=crypto.subtle;
+const b64=b=>{let s='';for(const x of new Uint8Array(b))s+=String.fromCharCode(x);return btoa(s)};
+const unb=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+const sha=async d=>hex(await S.digest('SHA-256',d));
+const huella=async pub=>(await sha(unb(pub))).slice(0,32).toUpperCase().match(/.{4}/g).join(' ');
+const EC={name:'ECDSA',namedCurve:'P-256'}, SIG={name:'ECDSA',hash:'SHA-256'};
+const aes=async(pw,salt,use)=>S.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},
+ await S.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,[use]);
+const file=i=>{const f=$(i).files[0];if(!f)throw Error('Falta elegir un archivo.');return f};
+function on(btn,out,fn){$(btn).onclick=async()=>{$(out).textContent='Procesando…';try{$(out).textContent=await fn()}catch(e){$(out).textContent='❌ '+(e.message||'No se pudo completar.')}}}
+
+on('bv','m3',async()=>{
+ let f;
+ if($('vf').files[0])f=JSON.parse(await file('vf').text());
+ else{const h=location.hash.slice(1);if(!h)throw Error('Escanea el QR o elige el archivo .firma.json.');
+  const cif=h.startsWith('c.');
+  let bytes=unb((cif?h.slice(2):h).replace(/-/g,'+').replace(/_/g,'/'));
+  if(cif){const cod=$('cod').value.replace(/[\s-]/g,'').toUpperCase();
+   if(!cod)return '⚠️ Datos protegidos. Escribe el código de acceso y pulsa Verificar.';
+   try{bytes=await S.decrypt({name:'AES-GCM',iv:bytes.slice(16,28)},await aes(cod,bytes.slice(0,16),'decrypt'),bytes.slice(28))}
+   catch(e){throw Error('Código incorrecto o QR dañado.')}}
+  f=JSON.parse(new TextDecoder().decode(bytes))}
+ const key=await S.importKey('spki',unb(f.pub),EC,false,['verify']);
+ if(!await S.verify(SIG,key,unb(f.firma),enc.encode(f.datos)))throw Error('NO VÁLIDA: los datos de la firma fueron alterados.');
+ const o=JSON.parse(f.datos),h=await huella(f.pub),n=s=>s.replace(/\s/g,'').toUpperCase(),esp=n(MI_HUELLA||$('vh').value);
+ if(esp&&esp!==n(h))throw Error('OTRA CLAVE: esta firma NO es de la huella esperada.');
+ let doc='⚠️ Un QR se puede copiar a otro papel. Elige el archivo abajo y pulsa Verificar; si solo tienes papel, compara TODOS los datos.';
+ if($('vd').files[0]){if(await sha(await file('vd').arrayBuffer())!==o.sha256)throw Error('NO COINCIDE: este no es el documento firmado, o fue modificado.');doc='✅ El documento coincide.'}
+ return (esp?'✅ Firma de la clave esperada.':'⚠️ Falta comprobar quién firmó: escribe la huella que te dio el firmante.')+'\n'+doc+
+  `\n\nFirmante: ${o.firmante}\nFecha declarada: ${o.fecha}\nTrámite: ${o.tramite}\nCondiciones: ${o.condiciones}${(o.extra||[]).map(x=>'\n'+x.join(': ')).join('')}\nArchivo: ${o.archivo}\nHuella: ${h}`;
+});
+if(location.hash)$('bv').click();
+onhashchange=()=>$('bv').click();
+</script>
+<script>
+// colorea cada resultado según su símbolo
+for(const m of document.querySelectorAll('.m[id^=m]'))new MutationObserver(()=>{const t=m.textContent;
+ m.classList.toggle('bad',t.startsWith('❌'));m.classList.toggle('warn',t.includes('⚠️'));
+ m.classList.toggle('ok',t.startsWith('✅')&&!t.includes('⚠️'))}).observe(m,{childList:true});
+</script>
+</html>
