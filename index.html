@@ -26,61 +26,40 @@ footer{text-align:center;color:var(--mut);font-size:.8rem;padding:8px}
 @media print{body{background:#fff;color:#000}body>*:not(#comp){display:none}#comp{border:0;box-shadow:none}#bp{display:none}}
 summary{cursor:pointer;color:var(--mut);margin-top:12px}
 </style>
-
-<header><h1>🛡️ Verificar firma</h1><p>Escanee el QR para ver la firma. Nada se envía a ningún sitio. Es una firma propia, no un certificado oficial.</p></header>
-
-<section>
-<div class="m" id="m3">Escanee el QR con la cámara del teléfono.</div>
-<div id="pedir" hidden><label>Código de acceso<input id="cod" autocomplete="off" spellcheck="false"></label></div>
-<button id="bv" hidden>Ver firma</button>
-<div id="hu"><label>Huella del firmante<input id="vh"></label><button id="bm">Comprobar</button></div></section>
+<header><h1>🛡️ ARQ. LISANDRO HERNÁNDEZ AMAT</h1><p>Verificación de firma. Compare estos datos con el documento. No es un certificado oficial.</p></header>
+<section><div class="m" id="m3">Escanee el QR con la cámara del teléfono.</div></section>
 <script>
-// colorea cada resultado según su símbolo
-for(const m of document.querySelectorAll('.m[id^=m]'))new MutationObserver(()=>{const t=m.textContent;
- m.classList.toggle('bad',t.startsWith('❌'));m.classList.toggle('warn',t.includes('⚠️'));
- m.classList.toggle('ok',t.startsWith('✅')&&!t.includes('⚠️'))}).observe(m,{childList:true});
-</script>
-<script>
-// PON AQUÍ TU HUELLA antes de publicar esta página:
-const MI_HUELLA='';
-const $=i=>document.getElementById(i), enc=new TextEncoder(), S=crypto.subtle;
+const MI_CLAVE='BF6lCn4/szlx7G6N/PPU8CxyylXAKhIsbdFHl3f8i01wQQ9OFSNORCTkScnv9e6Ke5yao1QtXzeTZLUpivktxf8=';
+const MI_NOMBRE='QVJRLiBMSVNBTkRSTyBIRVJOw4FOREVaIEFNQVQ=';
+const ANULADAS='';
+const $=i=>document.getElementById(i), S=crypto.subtle, EC={name:'ECDSA',namedCurve:'P-256'};
 const b64=b=>{let s='';for(const x of new Uint8Array(b))s+=String.fromCharCode(x);return btoa(s)};
 const unb=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
-const sha=async d=>hex(await S.digest('SHA-256',d));
-const huella=async pub=>(await sha(unb(pub))).slice(0,32).toUpperCase().match(/.{4}/g).join(' ');
-const EC={name:'ECDSA',namedCurve:'P-256'}, SIG={name:'ECDSA',hash:'SHA-256'};
-const aes=async(pw,salt,use)=>S.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},
- await S.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,[use]);
-const file=i=>{const f=$(i).files[0];if(!f)throw Error('Falta elegir un archivo.');return f};
-function on(btn,out,fn){$(btn).onclick=async()=>{$(out).textContent='Procesando…';try{$(out).textContent=await fn()}catch(e){$(out).textContent='❌ '+(e.message||'No se pudo completar.')}}}
-
-on('bv','m3',async()=>{
- let f;
- {const h=location.hash.slice(1);if(!h)throw Error('Escanea el QR del comprobante.');
-  const cif=h.startsWith('c.');
-  let bytes=unb((cif?h.slice(2):h).replace(/-/g,'+').replace(/_/g,'/'));
-  if(cif){const cod=$('cod').value.replace(/[\s-]/g,'').toUpperCase();
-   if(!cod)return '⚠️ Datos protegidos. Escribe el código de acceso y pulsa Verificar.';
-   try{bytes=await S.decrypt({name:'AES-GCM',iv:bytes.slice(16,28)},await aes(cod,bytes.slice(0,16),'decrypt'),bytes.slice(28))}
-   catch(e){throw Error('Código incorrecto o QR dañado.')}}
-  bytes=new Uint8Array(bytes);
-  if(bytes[0]===4){const p=await S.importKey('raw',bytes.slice(0,65),EC,true,['verify']);
-   f={pub:b64(await S.exportKey('spki',p)),firma:b64(bytes.slice(65,129)),datos:new TextDecoder().decode(bytes.slice(129))}}
-  else f=JSON.parse(new TextDecoder().decode(bytes))}
- const key=await S.importKey('spki',unb(f.pub),EC,false,['verify']);
- if(!await S.verify(SIG,key,unb(f.firma),enc.encode(f.datos)))throw Error('NO VÁLIDA: los datos de la firma fueron alterados.');
- const o=JSON.parse(f.datos),h=await huella(f.pub),n=s=>s.replace(/\s/g,'').toUpperCase(),esp=n(MI_HUELLA||$('vh').value);
- if(esp&&esp!==n(h))throw Error('OTRA CLAVE: esta firma NO es de la huella esperada.');
- const datos=`\n\nFirmante: ${o.firmante}\nFecha: ${new Date(o.fecha).toLocaleString('es')}\nTrámite: ${o.tramite}${o.condiciones?'\nCondiciones: '+o.condiciones:''}${(o.extra||[]).map(x=>'\n'+x.join(': ')).join('')}`;
- if(!esp){return '⚠️ SIN CONFIRMAR QUIÉN FIRMÓ: esta página no tiene la huella del firmante.'+datos+'\nHuella: '+h}
- return '✅ FIRMA VERIFICADA'+datos+'\n\nCompare estos datos con el documento que tiene delante.';
-});
-$('bm').onclick=$('bv').onclick;
-$('hu').hidden=!!MI_HUELLA;
-function abrir(){const cif=location.hash.startsWith('#c.');$('pedir').hidden=$('bv').hidden=!cif;$('cod').value='';
- if(location.hash)$('bv').click();}
-onhashchange=abrir;abrir();
+function mostrar(clase,texto){$('m3').className='m '+clase;$('m3').textContent=texto}
+async function ver(){
+ let h=location.hash.slice(1);
+ if(!h)return mostrar('','Escanee el QR con la cámara del teléfono.');
+ if(!MI_CLAVE)return mostrar('warn','⚠️ Página sin configurar: no puede verificar firmas.');
+ try{
+  const nuevo=h.startsWith('3.'),corto=nuevo||h.startsWith('2.'),b=unb((corto?h.slice(2):h).replace(/-/g,'+').replace(/_/g,'/'));
+  const mia=unb(MI_CLAVE);
+  // los QR antiguos llevaban la clave dentro: deben coincidir con la de esta página
+  if(!corto&&b64(b.slice(0,65))!==MI_CLAVE)throw 0;
+  const key=await S.importKey('raw',mia,EC,false,['verify']);
+  const firma=corto?b.slice(0,64):b.slice(65,129),datos=corto?b.slice(64):b.slice(129);
+  if(!await S.verify({name:'ECDSA',hash:'SHA-256'},key,firma,datos))throw 0;
+  let o=JSON.parse(new TextDecoder().decode(datos));
+  if(nuevo){const [fecha,tipo,doc,prop,nit,dir,det]=o;
+   return mostrar('ok','✅ FIRMA VERIFICADA\n\n'+[['Firmante',new TextDecoder().decode(unb(MI_NOMBRE))],['Fecha',fecha.split('-').reverse().join('/')],['Documento legal',doc],['Propietario',prop],['NIT',nit],['Dirección',dir],['Tipo de trámite',tipo],['Detalles',det]].filter(x=>x[1]).map(x=>x.join(': ')).join('\n'))}
+  if(corto){const [id,min,tramite,condiciones,v,des,ref,...vars]=o;
+   o={id,firmante:new TextDecoder().decode(unb(MI_NOMBRE)),fecha:min*60000,tramite,condiciones,vence:v&&v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6),extra:[['Descripción',des],['Referencia',ref],...vars]}}
+  const t=[['Firmante',o.firmante],['Fecha',new Date(o.fecha).toLocaleString('es',{dateStyle:'short',timeStyle:'short'})],['Trámite',o.tramite],['Condiciones',o.condiciones],['Válido hasta',o.vence&&o.vence.split('-').reverse().join('/')],['N.º de firma',o.id],...(o.extra||[])]
+   .filter(x=>x[1]).map(x=>x.join(': ')).join('\n');
+  if(ANULADAS.split(' ').includes(o.id))return mostrar('bad','❌ ANULADA por el titular. No debe aceptarse.\n\n'+t);
+  if(o.vence&&new Date()>new Date(o.vence+'T23:59:59'))return mostrar('bad','❌ VENCIDA. No debe aceptarse.\n\n'+t);
+  mostrar('ok','✅ FIRMA VERIFICADA\n\n'+t);
+ }catch(e){mostrar('bad','❌ NO VÁLIDA: QR alterado, incompleto o no firmado por el titular.')}
+}
+onhashchange=ver;ver();
 </script>
-
 </html>
